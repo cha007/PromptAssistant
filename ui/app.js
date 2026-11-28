@@ -2,10 +2,9 @@ const invoke = (cmd, args = {}) => window.__TAURI_INTERNALS__.invoke(cmd, args);
 const $ = (id) => document.getElementById(id);
 
 const GROUPS = [
-  { id: 'mode', label: '模式', icon: '◈', avatar: '🧩', categories: ['效率工具'] },
+  { id: 'mode', label: '模式', icon: '◈', avatar: '🧩', categories: ['效率工具', '写作润色'] },
   { id: 'expert', label: '专家', icon: '✦', avatar: '👤', categories: ['角色设定'] },
   { id: 'skill', label: '技能', icon: '⚡', avatar: '🛠️', categories: ['编程开发'] },
-  { id: 'connector', label: '连接器', icon: '⇄', avatar: '🔌', categories: ['写作润色'] },
   { id: 'history', label: '历史', icon: '◷', avatar: '🕘', categories: [] },
 ];
 
@@ -20,15 +19,17 @@ const state = {
   editing: false,
   settingsBackGroup: null,
   current: null,
-  settings: { color: '#4f7cff', opacity: 0.96 },
+  settings: { color: '#4f7cff', opacity: 0.96, bar_width: 460 },
   pinned: true,
   lastWindowSize: '',
+  ready: false,
 };
 
 let menuHoverTimer = null;
 let closeTimer = null;
 let toastTimer = null;
 let pendingFill = null;
+let resizeSaveTimer = null;
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -85,23 +86,22 @@ async function persistSettings() {
   }
 }
 
-function resize(width, height) {
+function resize(height) {
+  const width = Math.round(state.settings.bar_width);
   const key = `${width}x${height}`;
-  if (key === lastWindowSizeKey()) return;
-  setLastWindowSize(key);
+  if (key === state.lastWindowSize) return;
+  state.lastWindowSize = key;
   invoke('set_window_size', { width, height });
 }
-function lastWindowSizeKey() { return state.lastWindowSize; }
-function setLastWindowSize(key) { state.lastWindowSize = key; }
 
 function setView(view) {
   clearTimeout(menuHoverTimer);
   clearTimeout(closeTimer);
   state.view = view;
   $('popup').hidden = view === 'bar';
-  if (view === 'bar') resize(460, 48);
-  else if (view === 'settings') resize(420, 380);
-  else resize(460, 420);
+  if (view === 'bar') resize(48);
+  else if (view === 'settings') resize(380);
+  else resize(420);
 }
 
 function activeGroup() {
@@ -448,8 +448,26 @@ $('colorSwatches').addEventListener('click', (e) => {
   persistSettings();
 });
 $('resetSettings').addEventListener('click', () => {
-  state.settings = { color: '#4f7cff', opacity: 0.96 };
-  applyTheme(); persistSettings(); toast('已恢复默认设置');
+  state.settings = { color: '#4f7cff', opacity: 0.96, bar_width: 460 };
+  applyTheme();
+  persistSettings();
+  resize(state.view === 'settings' ? 380 : state.view === 'popup' ? 420 : 48);
+  toast('已恢复默认设置');
+});
+
+window.addEventListener('resize', () => {
+  if (!state.ready) return;
+  clearTimeout(resizeSaveTimer);
+  resizeSaveTimer = setTimeout(async () => {
+    try {
+      const width = Math.round(await invoke('get_window_width'));
+      if (Math.abs(width - state.settings.bar_width) >= 2) {
+        state.settings.bar_width = width;
+        state.lastWindowSize = '';
+        await persistSettings();
+      }
+    } catch { /* 忽略读取失败 */ }
+  }, 500);
 });
 
 /* ---------- 拖动与窗口按钮 ---------- */
@@ -504,6 +522,7 @@ async function init() {
   await refresh();
   await refreshHistory();
   setView('bar');
+  state.ready = true;
 }
 
 init();

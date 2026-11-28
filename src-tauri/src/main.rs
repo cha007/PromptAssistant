@@ -21,6 +21,7 @@ static ACTIVE_HOTKEY: OnceLock<String> = OnceLock::new();
 struct AppSettings {
     color: String,
     opacity: f64,
+    bar_width: f64,
 }
 
 impl Default for AppSettings {
@@ -28,6 +29,7 @@ impl Default for AppSettings {
         Self {
             color: "#4f7cff".to_string(),
             opacity: 0.96,
+            bar_width: 460.0,
         }
     }
 }
@@ -46,6 +48,14 @@ fn get_settings(app: tauri::AppHandle) -> AppSettings {
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
+}
+
+#[tauri::command]
+fn get_window_width(app: tauri::AppHandle) -> Result<f64, String> {
+    let window = app.get_webview_window("main").ok_or("窗口不存在")?;
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let size = window.inner_size().map_err(|e| e.to_string())?;
+    Ok(size.width as f64 / scale)
 }
 
 #[tauri::command]
@@ -416,6 +426,7 @@ fn main() {
             get_hotkey,
             get_settings,
             save_settings,
+            get_window_width,
             reload_hotkeys,
             history_list,
             history_clear,

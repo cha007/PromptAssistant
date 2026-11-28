@@ -99,9 +99,9 @@ function setView(view) {
   clearTimeout(closeTimer);
   state.view = view;
   $('popup').hidden = view === 'bar';
-  if (view === 'bar') resize(600, 48);
-  else if (view === 'settings') resize(520, 380);
-  else resize(600, 420);
+  if (view === 'bar') resize(460, 48);
+  else if (view === 'settings') resize(420, 380);
+  else resize(460, 420);
 }
 
 function activeGroup() {

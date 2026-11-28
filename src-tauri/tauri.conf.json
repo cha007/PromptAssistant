@@ -12,9 +12,9 @@
       {
         "label": "main",
         "title": "PromptAssistant",
-        "width": 600,
+        "width": 460,
         "height": 48,
-        "minWidth": 420,
+        "minWidth": 360,
         "minHeight": 48,
         "resizable": true,
         "decorations": false,

@@ -1,0 +1,6 @@
+src-tauri/target/
+dist/
+*.log
+*.png
+!src-tauri/icons/*.png
+.DS_Store

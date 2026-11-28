@@ -5,14 +5,14 @@ const GROUPS = [
   { id: 'mode', label: '模式', icon: '◈', avatar: '🧩', categories: ['效率工具', '写作润色'] },
   { id: 'expert', label: '专家', icon: '✦', avatar: '👤', categories: ['角色设定'] },
   { id: 'skill', label: '技能', icon: '⚡', avatar: '🛠️', categories: ['编程开发'] },
-  { id: 'history', label: '历史', icon: '◷', avatar: '🕘', categories: [] },
+  { id: 'screenshot', label: '截图', icon: '📷', avatar: '📷', categories: [] },
 ];
 
 const SWATCHES = ['#4f7cff', '#8b6cff', '#00a991', '#ff7a59', '#e0538a', '#2c3e50'];
+const BAR_WIDTH = 326;
 
 const state = {
   templates: [],
-  historyItems: [],
   activeGroup: 'expert',
   query: '',
   view: 'bar',
@@ -20,7 +20,6 @@ const state = {
   settingsBackGroup: null,
   current: null,
   settings: { color: '#4f7cff', opacity: 0.96, bar_width: 460 },
-  pinned: true,
   lastWindowSize: '',
   ready: false,
 };
@@ -29,7 +28,6 @@ let menuHoverTimer = null;
 let closeTimer = null;
 let toastTimer = null;
 let pendingFill = null;
-let resizeSaveTimer = null;
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -46,6 +44,24 @@ function toast(message) {
   el.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, 1800);
+}
+
+let confirmResolve = null;
+
+function askConfirm(message) {
+  return new Promise((resolve) => {
+    confirmResolve = resolve;
+    $('confirmText').textContent = message;
+    $('confirmModal').hidden = false;
+  });
+}
+
+function closeConfirm(result) {
+  if (!confirmResolve) return;
+  $('confirmModal').hidden = true;
+  const resolve = confirmResolve;
+  confirmResolve = null;
+  resolve(result);
 }
 
 function hexToRgb(hex) {
@@ -87,7 +103,7 @@ async function persistSettings() {
 }
 
 function resize(height) {
-  const width = Math.round(state.settings.bar_width);
+  const width = BAR_WIDTH;
   const key = `${width}x${height}`;
   if (key === state.lastWindowSize) return;
   state.lastWindowSize = key;
@@ -99,7 +115,10 @@ function setView(view) {
   clearTimeout(closeTimer);
   state.view = view;
   $('popup').hidden = view === 'bar';
-  if (view === 'bar') resize(48);
+  $('settingsView').hidden = view !== 'settings';
+  $('listPanel').hidden = view === 'settings' || state.editing;
+  $('editView').hidden = !state.editing;
+  if (view === 'bar') resize(44);
   else if (view === 'settings') resize(380);
   else resize(420);
 }
@@ -115,7 +134,18 @@ function renderMenu() {
     </button>`).join('');
 }
 
+async function triggerScreenshot() {
+  clearTimeout(menuHoverTimer);
+  setView('bar');
+  try {
+    await invoke('open_screenshot');
+  } catch (err) {
+    toast('截图失败：' + err);
+  }
+}
+
 function openPopup(group) {
+  if (group === 'screenshot') { triggerScreenshot(); return; }
   state.activeGroup = group;
   state.query = '';
   $('searchInput').value = '';
@@ -125,15 +155,15 @@ function openPopup(group) {
   requestAnimationFrame(renderList);
 }
 
-function closePopup() {
+async function closePopup() {
   if (state.view !== 'popup') return;
-  if (state.editing && !window.confirm('有未保存的修改，确定关闭吗？')) return;
+  if (state.editing && !(await askConfirm('有未保存的修改，确定关闭吗？'))) return;
   setEditing(false);
   setView('bar');
 }
 
-function openSettings() {
-  if (state.editing && !window.confirm('有未保存的修改，确定去设置吗？')) return;
+async function openSettings() {
+  if (state.editing && !(await askConfirm('有未保存的修改，确定去设置吗？'))) return;
   state.settingsBackGroup = state.view === 'popup' ? state.activeGroup : null;
   setEditing(false);
   setView('settings');
@@ -182,25 +212,7 @@ function fuzzyMatch(text, query) {
   );
 }
 
-async function refreshHistory() {
-  const items = await invoke('history_list');
-  state.historyItems = items.map((h) => ({
-    id: h.id,
-    title: h.title,
-    description: new Date(h.time * 1000).toLocaleString('zh-CN'),
-    body: h.text,
-    category: '历史',
-    tags: [],
-    hotkey: '',
-  }));
-}
-
 function visibleTemplates() {
-  if (state.activeGroup === 'history') {
-    const q = state.query.trim().toLowerCase();
-    if (!q) return state.historyItems;
-    return state.historyItems.filter((t) => [t.title, t.description, t.body].join(' ').toLowerCase().includes(q));
-  }
   const group = activeGroup();
   const q = state.query.trim().toLowerCase();
   return state.templates.filter((t) => {
@@ -215,16 +227,15 @@ function visibleTemplates() {
 
 function renderList() {
   const group = activeGroup();
-  $('moreBtn').textContent = state.activeGroup === 'history' ? '🗑 清空历史' : `＋ 新建${group.label}`;
+  $('moreBtn').textContent = `＋ 新建${group.label}`;
   const items = visibleTemplates();
   if (!items.length) {
-    const text = state.activeGroup === 'history' ? '还没有复制记录' : `暂无${group.label}模板<br>点击下方按钮新建`;
-    $('templateList').innerHTML = `<div class="empty">${text}</div>`;
+    $('templateList').innerHTML = `<div class="empty">暂无${group.label}模板<br>点击下方按钮新建</div>`;
     return;
   }
   $('templateList').innerHTML = items.map((t) => `
     <div class="tpl-item" data-id="${escapeHtml(t.id)}">
-      <div class="avatar">${group.avatar}</div>
+      <div class="avatar" title="拖动排序">${group.avatar}</div>
       <div class="tpl-main">
         <div class="tpl-title">${escapeHtml(t.title)}</div>
         <div class="tpl-desc">${escapeHtml(t.description || t.tags.join(' · ') || t.category)}</div>
@@ -263,8 +274,6 @@ async function copyTemplate(template, paste) {
   try {
     await invoke('copy_text', { text: template.body, paste, title: template.title });
     state.current = template;
-    await refreshHistory();
-    if (state.activeGroup === 'history') renderList();
     if (!paste) toast('已复制，按 Ctrl+V 粘贴');
   } catch (err) {
     toast('复制失败：' + err);
@@ -339,7 +348,7 @@ async function saveEdit() {
 
 async function deleteEdit() {
   if (!state.current) return;
-  if (!window.confirm(`确定删除「${state.current.title}」吗？`)) return;
+  if (!(await askConfirm(`确定删除「${state.current.title}」吗？`))) return;
   try {
     await invoke('delete_template', { id: state.current.id });
     setEditing(false);
@@ -370,6 +379,7 @@ async function newTemplate() {
 $('menuItems').addEventListener('mouseover', (e) => {
   const btn = e.target.closest('.menu-item');
   if (!btn) return;
+  if (btn.dataset.group === 'screenshot') return;
   if (btn.dataset.group === state.activeGroup && state.view !== 'bar') return;
   clearTimeout(menuHoverTimer);
   menuHoverTimer = setTimeout(() => openPopup(btn.dataset.group), 140);
@@ -385,7 +395,7 @@ $('menuItems').addEventListener('click', (e) => {
 $('menuBar').addEventListener('mouseenter', () => clearTimeout(closeTimer));
 $('popup').addEventListener('mouseenter', () => clearTimeout(closeTimer));
 document.querySelector('.assistant').addEventListener('mouseleave', () => {
-  if (state.view !== 'popup' || !$('fillModal').hidden) return;
+  if (state.view !== 'popup' || !$('fillModal').hidden || !$('confirmModal').hidden) return;
   clearTimeout(closeTimer);
   closeTimer = setTimeout(closePopup, 800);
 });
@@ -395,26 +405,75 @@ $('searchInput').addEventListener('input', (e) => {
   renderList();
 });
 
+/* ---------- 拖动头像排序 ---------- */
+let sortDrag = null;
+let suppressClick = false;
+
+$('templateList').addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || state.query.trim()) return;
+  const avatar = e.target.closest('.avatar');
+  if (!avatar) return;
+  const item = avatar.closest('.tpl-item');
+  if (!item) return;
+  sortDrag = { id: item.dataset.id, item, avatar, startY: e.clientY, active: false, pointerId: e.pointerId };
+});
+
+document.addEventListener('pointermove', (e) => {
+  if (!sortDrag) return;
+  if (!sortDrag.active && Math.abs(e.clientY - sortDrag.startY) < 4) return;
+  if (!sortDrag.active) {
+    sortDrag.active = true;
+    sortDrag.item.classList.add('dragging');
+  }
+  const siblings = [...$('templateList').querySelectorAll('.tpl-item:not(.dragging)')];
+  let target = null;
+  let after = false;
+  for (const el of siblings) {
+    const box = el.getBoundingClientRect();
+    if (e.clientY < box.top + box.height / 2) { target = el; break; }
+  }
+  if (!target && siblings.length) { target = siblings[siblings.length - 1]; after = true; }
+  siblings.forEach((el) => el.classList.remove('drop-before', 'drop-after'));
+  if (target) target.classList.add(after ? 'drop-after' : 'drop-before');
+  const list = $('templateList');
+  if (target && !after) list.insertBefore(sortDrag.item, target);
+  else if (target && after) list.insertBefore(sortDrag.item, target.nextSibling);
+});
+
+async function finishSort() {
+  if (!sortDrag) return;
+  const d = sortDrag;
+  sortDrag = null;
+  d.item.classList.remove('dragging');
+  $('templateList').querySelectorAll('.drop-before, .drop-after').forEach((el) => el.classList.remove('drop-before', 'drop-after'));
+  if (!d.active) return;
+  suppressClick = true;
+  setTimeout(() => { suppressClick = false; }, 0);
+  const ids = [...$('templateList').querySelectorAll('.tpl-item')].map((el) => el.dataset.id);
+  try {
+    await invoke('reorder_templates', { ids });
+    await refresh();
+    toast('顺序已保存');
+  } catch (err) {
+    toast('排序失败：' + err);
+    renderList();
+  }
+}
+
+document.addEventListener('pointerup', finishSort);
+document.addEventListener('pointercancel', finishSort);
+
 $('templateList').addEventListener('click', (e) => {
+  if (suppressClick) return;
   const item = e.target.closest('.tpl-item');
   if (!item) return;
-  const t = [...state.templates, ...state.historyItems].find((x) => x.id === item.dataset.id);
+  const t = state.templates.find((x) => x.id === item.dataset.id);
   if (!t) return;
   if (e.target.closest('[data-act="edit"]')) openEdit(t);
   else askFill(t, e.ctrlKey || e.metaKey);
 });
 
-$('moreBtn').addEventListener('click', async () => {
-  if (state.activeGroup === 'history') {
-    if (!window.confirm('确定清空复制历史吗？')) return;
-    await invoke('history_clear');
-    await refreshHistory();
-    renderList();
-    toast('历史已清空');
-    return;
-  }
-  newTemplate();
-});
+$('moreBtn').addEventListener('click', () => newTemplate());
 
 $('editBack').addEventListener('click', () => setEditing(false));
 $('editCopy').addEventListener('click', () => {
@@ -430,12 +489,17 @@ $('editDelete').addEventListener('click', deleteEdit);
 $('fillClose').addEventListener('click', closeFill);
 $('fillCancel').addEventListener('click', closeFill);
 $('fillCopy').addEventListener('click', confirmFill);
+$('confirmCancel').addEventListener('click', () => closeConfirm(false));
+$('confirmOk').addEventListener('click', () => closeConfirm(true));
 $('fillFields').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); confirmFill(); }
 });
 
 /* ---------- 设置 ---------- */
-$('settingsBtn').addEventListener('click', openSettings);
+$('settingsBtn').addEventListener('click', async () => {
+  if (state.view === 'settings') closeSettings();
+  else await openSettings();
+});
 $('settingsBack').addEventListener('click', closeSettings);
 $('settingsDone').addEventListener('click', () => { persistSettings(); closeSettings(); });
 $('colorPicker').addEventListener('input', (e) => { state.settings.color = e.target.value; applyTheme(); persistSettings(); });
@@ -455,33 +519,11 @@ $('resetSettings').addEventListener('click', () => {
   toast('已恢复默认设置');
 });
 
-window.addEventListener('resize', () => {
-  if (!state.ready) return;
-  clearTimeout(resizeSaveTimer);
-  resizeSaveTimer = setTimeout(async () => {
-    try {
-      const width = Math.round(await invoke('get_window_width'));
-      if (Math.abs(width - state.settings.bar_width) >= 2) {
-        state.settings.bar_width = width;
-        state.lastWindowSize = '';
-        await persistSettings();
-      }
-    } catch { /* 忽略读取失败 */ }
-  }, 500);
-});
-
 /* ---------- 拖动与窗口按钮 ---------- */
 document.querySelector('.assistant').addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
-  if (e.target.closest('button, input, textarea, .tpl-item, .swatch, .fill-modal, .toast')) return;
+  if (e.target.closest('button, input, textarea, .tpl-item, .swatch, .fill-modal, .confirm-modal, .toast')) return;
   invoke('start_drag');
-});
-$('pinBtn').addEventListener('click', async () => {
-  try {
-    state.pinned = await invoke('set_pin', { pinned: !state.pinned });
-    $('pinBtn').style.opacity = state.pinned ? '1' : '.45';
-    toast(state.pinned ? '已置顶' : '已取消置顶');
-  } catch (err) { toast('操作失败：' + err); }
 });
 $('hideBtn').addEventListener('click', () => invoke('hide_window'));
 $('closeBtn').addEventListener('click', () => invoke('close_app'));
@@ -491,6 +533,7 @@ document.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
   if (e.key === 'Escape') {
     e.preventDefault();
+    if (!$('confirmModal').hidden) { closeConfirm(false); return; }
     if (!$('fillModal').hidden) { closeFill(); return; }
     if (state.editing) { setEditing(false); return; }
     if (state.view === 'settings') { closeSettings(); return; }
@@ -520,7 +563,6 @@ async function init() {
   renderSwatches();
   applyTheme();
   await refresh();
-  await refreshHistory();
   setView('bar');
   state.ready = true;
 }

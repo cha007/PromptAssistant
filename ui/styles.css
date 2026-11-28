@@ -22,7 +22,8 @@ html, body {
   font-size: 13px;
   user-select: none;
 }
-body { padding: 4px; }
+body { padding: 0; }
+button { font-family: inherit; }
 
 .assistant {
   position: relative;
@@ -38,12 +39,13 @@ body { padding: 4px; }
 
 /* ---------- 横版菜单条 ---------- */
 .menu-bar {
-  flex: 0 0 46px;
-  height: 46px;
+  flex: 0 0 42px;
+  height: 42px;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 0 8px 0 12px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--line);
 }
 .brand {
@@ -55,19 +57,24 @@ body { padding: 4px; }
   padding-right: 2px;
   height: 100%;
 }
-.spark { color: var(--accent); font-size: 15px; }
-.menu-items { display: flex; align-items: center; gap: 1px; flex: 1; min-width: 0; }
+.spark {
+  border: 0; background: transparent; color: var(--accent);
+  font-size: 15px; line-height: 1; padding: 2px 4px; border-radius: 6px; cursor: pointer;
+}
+.spark:hover { background: rgba(var(--accent-rgb), .14); }
+.menu-items { display: flex; align-items: center; gap: 1px; }
 .menu-item {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 7px;
+  padding: 4px 7px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--text);
   cursor: pointer;
   font-size: 11px;
+  line-height: 1;
   white-space: nowrap;
 }
 .menu-item:hover { background: rgba(var(--accent-rgb), .09); }
@@ -90,6 +97,8 @@ body { padding: 4px; }
 }
 .tool-btn:hover { background: rgba(var(--accent-rgb), .12); color: var(--accent); }
 .tool-btn.close:hover { background: #e05a5a; color: #fff; }
+.tool-btn.minimize { display: flex; align-items: center; justify-content: center; }
+.tool-btn.minimize span { display: block; width: 11px; height: 1px; border-radius: 1px; background: currentColor; }
 
 /* ---------- 弹出面板 ---------- */
 .popup {
@@ -137,7 +146,12 @@ body { padding: 4px; }
   width: 30px; height: 30px; flex: 0 0 30px;
   display: flex; align-items: center; justify-content: center;
   border-radius: 50%; background: rgba(var(--accent-rgb), .14); font-size: 16px;
+  cursor: grab; touch-action: none;
 }
+.avatar:active { cursor: grabbing; }
+.tpl-item.dragging { opacity: .45; }
+.tpl-item.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.tpl-item.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
 .tpl-main { flex: 1; min-width: 0; }
 .tpl-title { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tpl-desc { margin-top: 2px; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -217,6 +231,21 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .fill-field input { height: 28px; border: 1px solid var(--line); border-radius: 7px; padding: 0 8px; outline: 0; font-size: 12px; color: var(--text); user-select: text; }
 .fill-field input:focus { border-color: var(--accent); }
 .fill-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* ---------- 确认弹窗 ---------- */
+.confirm-modal {
+  position: absolute; inset: 0; z-index: 30;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(20, 28, 48, .28);
+}
+.confirm-card {
+  width: calc(100% - 32px); max-width: 300px; padding: 15px;
+  border-radius: 12px; border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .98);
+  box-shadow: 0 12px 32px rgba(20, 30, 60, .22);
+}
+.confirm-text { font-size: 12px; line-height: 1.6; color: var(--text); word-break: break-word; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 13px; }
 
 .toast {
   position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);

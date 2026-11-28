@@ -9,14 +9,12 @@
   <div class="assistant">
     <!-- 横版菜单条：默认只显示这一条 -->
     <div class="menu-bar" id="menuBar">
-      <div class="brand" data-tauri-drag-region title="PromptAssistant">
-        <span class="spark">✦</span>
+      <div class="brand" title="PromptAssistant">
+        <button id="settingsBtn" class="spark" title="设置">✦</button>
       </div>
       <div class="menu-items" id="menuItems"></div>
       <div class="tools">
-        <button id="settingsBtn" class="tool-btn" title="设置">⚙</button>
-        <button id="pinBtn" class="tool-btn" title="置顶开关">📌</button>
-        <button id="hideBtn" class="tool-btn" title="隐藏到托盘">◇</button>
+        <button id="hideBtn" class="tool-btn minimize" title="最小化到托盘"><span></span></button>
         <button id="closeBtn" class="tool-btn close" title="退出">✕</button>
       </div>
     </div>
@@ -88,6 +86,16 @@
         <div class="fill-actions">
           <button id="fillCancel" class="btn">取消</button>
           <button id="fillCopy" class="btn primary">填充并复制</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="confirmModal" class="confirm-modal" hidden>
+      <div class="confirm-card">
+        <div id="confirmText" class="confirm-text"></div>
+        <div class="confirm-actions">
+          <button id="confirmCancel" class="btn">取消</button>
+          <button id="confirmOk" class="btn danger">确定</button>
         </div>
       </div>
     </div>

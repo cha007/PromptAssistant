@@ -205,6 +205,46 @@ fn today() -> String {
     format!("{:04}-{:02}-{:02}", y, m, d)
 }
 
+fn order_path() -> PathBuf {
+    templates_dir().join(".order.json")
+}
+
+fn load_order() -> Vec<String> {
+    fs::read_to_string(order_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn write_order(ids: &[String]) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(ids).map_err(|e| e.to_string())?;
+    fs::write(order_path(), json).map_err(|e| e.to_string())
+}
+
+/// 把 ids 代表的这一组模板移到全局顺序的同一位置，其他模板相对顺序不变。
+pub fn reorder(ids: &[String]) -> Result<(), String> {
+    let mut order = load_order();
+    let valid: Vec<String> = ids
+        .iter()
+        .filter(|id| safe_path(id).is_ok())
+        .cloned()
+        .collect();
+    if valid.is_empty() {
+        return Ok(());
+    }
+    let first = valid
+        .iter()
+        .filter_map(|id| order.iter().position(|x| x == id))
+        .min()
+        .unwrap_or(order.len());
+    order.retain(|id| !valid.contains(id));
+    let at = first.min(order.len());
+    for (offset, id) in valid.iter().enumerate() {
+        order.insert(at + offset, id.clone());
+    }
+    write_order(&order)
+}
+
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -292,7 +332,17 @@ pub fn list() -> Vec<TemplateInfo> {
     let mut files = Vec::new();
     walk(&root, &mut files);
     let mut items: Vec<TemplateInfo> = files.iter().filter_map(|p| read_one(p).ok()).collect();
-    items.sort_by(|a, b| a.category.cmp(&b.category).then_with(|| a.title.cmp(&b.title)));
+    let order = load_order();
+    items.sort_by(|a, b| {
+        let ai = order.iter().position(|id| id == &a.id);
+        let bi = order.iter().position(|id| id == &b.id);
+        match (ai, bi) {
+            (Some(x), Some(y)) => x.cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => a.category.cmp(&b.category).then_with(|| a.title.cmp(&b.title)),
+        }
+    });
     items
 }
 

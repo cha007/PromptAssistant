@@ -9,24 +9,26 @@ const GROUPS = [
   { id: 'history', label: '历史', icon: '◷', avatar: '🕘', categories: [] },
 ];
 
+const SWATCHES = ['#4f7cff', '#8b6cff', '#00a991', '#ff7a59', '#e0538a', '#2c3e50'];
+
 const state = {
   templates: [],
-  groups: GROUPS,
+  historyItems: [],
   activeGroup: 'expert',
   query: '',
-  view: 'collapsed',
+  view: 'bar',
   editing: false,
+  settingsBackGroup: null,
   current: null,
-  historyItems: [],
   settings: { color: '#4f7cff', opacity: 0.96 },
   pinned: true,
+  lastWindowSize: '',
 };
 
-let expandTimer = null;
-let collapseTimer = null;
+let menuHoverTimer = null;
+let closeTimer = null;
 let toastTimer = null;
 let pendingFill = null;
-let lastWindowSize = '';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -53,8 +55,6 @@ function hexToRgb(hex) {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-const SWATCHES = ['#4f7cff', '#8b6cff', '#00a991', '#ff7a59', '#e0538a', '#2c3e50'];
-
 function renderSwatches() {
   $('colorSwatches').innerHTML = SWATCHES.map(
     (c) => `<button class="swatch" data-color="${c}" style="background:${c}" title="${c}"></button>`
@@ -63,7 +63,6 @@ function renderSwatches() {
 
 function applyTheme() {
   const [r, g, b] = hexToRgb(state.settings.color);
-  // 背景取主题色的 8% 与白色混合，保持清爽
   const bg = [r, g, b].map((v) => Math.round(v * 0.08 + 255 * 0.92));
   const root = document.documentElement.style;
   root.setProperty('--accent', state.settings.color);
@@ -88,43 +87,62 @@ async function persistSettings() {
 
 function resize(width, height) {
   const key = `${width}x${height}`;
-  if (key === lastWindowSize) return;
-  lastWindowSize = key;
+  if (key === lastWindowSizeKey()) return;
+  setLastWindowSize(key);
   invoke('set_window_size', { width, height });
 }
+function lastWindowSizeKey() { return state.lastWindowSize; }
+function setLastWindowSize(key) { state.lastWindowSize = key; }
 
 function setView(view) {
-  clearTimeout(expandTimer);
-  clearTimeout(collapseTimer);
+  clearTimeout(menuHoverTimer);
+  clearTimeout(closeTimer);
   state.view = view;
-  $('collapsedBar').hidden = view !== 'collapsed';
-  const showTitle = view !== 'collapsed';
-  $('titlebar').hidden = !showTitle;
-  $('expandedView').hidden = view !== 'expanded';
-  $('settingsView').hidden = view !== 'settings';
-  if (view === 'collapsed') resize(320, 52);
-  else if (view === 'settings') resize(460, 380);
-  else resize(560, 420);
+  $('popup').hidden = view === 'bar';
+  if (view === 'bar') resize(600, 48);
+  else if (view === 'settings') resize(520, 380);
+  else resize(600, 420);
 }
 
 function activeGroup() {
-  return state.groups.find((g) => g.id === state.activeGroup) || state.groups[0];
+  return GROUPS.find((g) => g.id === state.activeGroup) || GROUPS[0];
 }
 
-function renderGroups() {
-  $('groupRail').innerHTML = state.groups.map((g) => `
-    <button class="group-item ${g.id === state.activeGroup ? 'active' : ''}" data-group="${g.id}" title="${g.label}">
-      <span class="group-icon">${g.icon}</span>
-      <span class="group-label">${g.label}</span>
-      <span class="group-chevron">›</span>
+function renderMenu() {
+  $('menuItems').innerHTML = GROUPS.map((g) => `
+    <button class="menu-item ${g.id === state.activeGroup ? 'active' : ''}" data-group="${g.id}" title="${g.label}">
+      <span class="menu-icon">${g.icon}</span><span>${g.label}</span>
     </button>`).join('');
 }
 
-function updateGroupActive(id) {
-  state.activeGroup = id;
-  document.querySelectorAll('.group-item').forEach((el) => {
-    el.classList.toggle('active', el.dataset.group === id);
-  });
+function openPopup(group) {
+  state.activeGroup = group;
+  state.query = '';
+  $('searchInput').value = '';
+  setEditing(false);
+  setView('popup');
+  renderMenu();
+  requestAnimationFrame(renderList);
+}
+
+function closePopup() {
+  if (state.view !== 'popup') return;
+  if (state.editing && !window.confirm('有未保存的修改，确定关闭吗？')) return;
+  setEditing(false);
+  setView('bar');
+}
+
+function openSettings() {
+  if (state.editing && !window.confirm('有未保存的修改，确定去设置吗？')) return;
+  state.settingsBackGroup = state.view === 'popup' ? state.activeGroup : null;
+  setEditing(false);
+  setView('settings');
+}
+
+function closeSettings() {
+  if (state.settingsBackGroup) openPopup(state.settingsBackGroup);
+  else setView('bar');
+  state.settingsBackGroup = null;
 }
 
 function isSubsequence(needle, haystack) {
@@ -144,11 +162,7 @@ function levenshtein(a, b) {
   for (let i = 1; i <= a.length; i++) {
     const curr = [i];
     for (let j = 1; j <= b.length; j++) {
-      curr[j] = Math.min(
-        prev[j] + 1,
-        curr[j - 1] + 1,
-        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
-      );
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
     }
     prev = curr;
   }
@@ -185,9 +199,7 @@ function visibleTemplates() {
   if (state.activeGroup === 'history') {
     const q = state.query.trim().toLowerCase();
     if (!q) return state.historyItems;
-    return state.historyItems.filter((t) =>
-      [t.title, t.description, t.body].join(' ').toLowerCase().includes(q)
-    );
+    return state.historyItems.filter((t) => [t.title, t.description, t.body].join(' ').toLowerCase().includes(q));
   }
   const group = activeGroup();
   const q = state.query.trim().toLowerCase();
@@ -206,8 +218,8 @@ function renderList() {
   $('moreBtn').textContent = state.activeGroup === 'history' ? '🗑 清空历史' : `＋ 新建${group.label}`;
   const items = visibleTemplates();
   if (!items.length) {
-    const emptyText = state.activeGroup === 'history' ? '还没有复制记录' : `暂无${group.label}模板<br>点击下方按钮新建`;
-    $('templateList').innerHTML = `<div class="empty">${emptyText}</div>`;
+    const text = state.activeGroup === 'history' ? '还没有复制记录' : `暂无${group.label}模板<br>点击下方按钮新建`;
+    $('templateList').innerHTML = `<div class="empty">${text}</div>`;
     return;
   }
   $('templateList').innerHTML = items.map((t) => `
@@ -224,9 +236,7 @@ function renderList() {
 function setEditing(editing) {
   state.editing = editing;
   $('editView').hidden = !editing;
-  $('searchInput').hidden = editing;
-  $('templateList').hidden = editing;
-  $('moreBtn').hidden = editing;
+  $('listPanel').hidden = editing;
   if (!editing) $('templateList').scrollTop = 0;
 }
 
@@ -244,7 +254,7 @@ function openEdit(template) {
 
 async function refresh() {
   state.templates = await invoke('list_templates');
-  renderGroups();
+  renderMenu();
   renderList();
 }
 
@@ -261,7 +271,6 @@ async function copyTemplate(template, paste) {
   }
 }
 
-/* ---------- {{变量}} / {?变量} 填充 ---------- */
 function extractVariables(text) {
   const names = [];
   const re = /\{\{([^{}]+)\}\}|\{\?([^{}]+)\}/g;
@@ -357,57 +366,34 @@ async function newTemplate() {
   }
 }
 
-/* ---------- 悬停展开 / 移出收起 ---------- */
-function expand() {
-  if (state.view !== 'collapsed') return;
-  clearTimeout(collapseTimer);
-  setView('expanded');
-  renderList();
-}
-
-function collapse() {
-  if (state.view !== 'expanded') return;
-  if (state.editing && !window.confirm('有未保存的修改，确定收起吗？')) return;
-  setEditing(false);
-  setView('collapsed');
-}
-
-$('collapsedBar').addEventListener('mouseenter', () => {
-  clearTimeout(collapseTimer);
-  if (state.view === 'collapsed') expandTimer = setTimeout(expand, 120);
-});
-$('collapsedBar').addEventListener('mouseleave', () => clearTimeout(expandTimer));
-$('titlebar').addEventListener('mouseenter', () => clearTimeout(collapseTimer));
-$('expandedView').addEventListener('mouseenter', () => clearTimeout(collapseTimer));
-$('expandedView').addEventListener('mouseleave', () => {
-  if (state.view === 'expanded') collapseTimer = setTimeout(collapse, 700);
-});
-
-/* ---------- 菜单与列表交互 ---------- */
-let groupHoverTimer = null;
-$('groupRail').addEventListener('click', (e) => {
-  const btn = e.target.closest('.group-item');
+/* ---------- 横版菜单：悬浮才弹出 ---------- */
+$('menuItems').addEventListener('mouseover', (e) => {
+  const btn = e.target.closest('.menu-item');
   if (!btn) return;
-  clearTimeout(groupHoverTimer);
-  updateGroupActive(btn.dataset.group);
-  state.query = '';
-  $('searchInput').value = '';
-  setEditing(false);
-  requestAnimationFrame(renderList);
+  if (btn.dataset.group === state.activeGroup && state.view !== 'bar') return;
+  clearTimeout(menuHoverTimer);
+  menuHoverTimer = setTimeout(() => openPopup(btn.dataset.group), 140);
 });
-$('groupRail').addEventListener('mouseover', (e) => {
-  const btn = e.target.closest('.group-item');
-  if (!btn || btn.dataset.group === state.activeGroup) return;
-  clearTimeout(groupHoverTimer);
-  groupHoverTimer = setTimeout(() => {
-    updateGroupActive(btn.dataset.group);
-    state.query = '';
-    $('searchInput').value = '';
-    setEditing(false);
-    requestAnimationFrame(renderList);
-  }, 160);
+$('menuItems').addEventListener('mouseleave', () => clearTimeout(menuHoverTimer));
+$('menuItems').addEventListener('click', (e) => {
+  const btn = e.target.closest('.menu-item');
+  if (!btn) return;
+  clearTimeout(menuHoverTimer);
+  openPopup(btn.dataset.group);
 });
-$('groupRail').addEventListener('mouseleave', () => clearTimeout(groupHoverTimer));
+
+$('menuBar').addEventListener('mouseenter', () => clearTimeout(closeTimer));
+$('popup').addEventListener('mouseenter', () => clearTimeout(closeTimer));
+document.querySelector('.assistant').addEventListener('mouseleave', () => {
+  if (state.view !== 'popup' || !$('fillModal').hidden) return;
+  clearTimeout(closeTimer);
+  closeTimer = setTimeout(closePopup, 800);
+});
+
+$('searchInput').addEventListener('input', (e) => {
+  state.query = e.target.value;
+  renderList();
+});
 
 $('templateList').addEventListener('click', (e) => {
   const item = e.target.closest('.tpl-item');
@@ -416,18 +402,6 @@ $('templateList').addEventListener('click', (e) => {
   if (!t) return;
   if (e.target.closest('[data-act="edit"]')) openEdit(t);
   else askFill(t, e.ctrlKey || e.metaKey);
-});
-
-$('searchInput').addEventListener('input', (e) => {
-  state.query = e.target.value;
-  renderList();
-});
-
-$('fillClose').addEventListener('click', closeFill);
-$('fillCancel').addEventListener('click', closeFill);
-$('fillCopy').addEventListener('click', confirmFill);
-$('fillFields').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') { e.preventDefault(); confirmFill(); }
 });
 
 $('moreBtn').addEventListener('click', async () => {
@@ -441,50 +415,31 @@ $('moreBtn').addEventListener('click', async () => {
   }
   newTemplate();
 });
+
 $('editBack').addEventListener('click', () => setEditing(false));
 $('editCopy').addEventListener('click', () => {
   askFill({
     title: $('editTitle').value.trim() || '未命名模板',
     body: $('editBody').value,
-    tags: [],
-    description: '',
-    category: $('editCategory').value.trim(),
-    hotkey: '',
+    tags: [], description: '', category: $('editCategory').value.trim(), hotkey: '',
   }, false);
 });
 $('editSave').addEventListener('click', saveEdit);
 $('editDelete').addEventListener('click', deleteEdit);
 
+$('fillClose').addEventListener('click', closeFill);
+$('fillCancel').addEventListener('click', closeFill);
+$('fillCopy').addEventListener('click', confirmFill);
+$('fillFields').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); confirmFill(); }
+});
+
 /* ---------- 设置 ---------- */
-function openSettings() {
-  if (state.editing && !window.confirm('有未保存的修改，确定去设置吗？')) return;
-  setEditing(false);
-  setView('settings');
-}
-
-function closeSettings() {
-  setView('expanded');
-}
-
-$('barSettingsBtn').addEventListener('click', openSettings);
 $('settingsBtn').addEventListener('click', openSettings);
 $('settingsBack').addEventListener('click', closeSettings);
-$('settingsDone').addEventListener('click', () => {
-  persistSettings();
-  closeSettings();
-});
-$('collapseBtn').addEventListener('click', collapse);
-
-$('colorPicker').addEventListener('input', (e) => {
-  state.settings.color = e.target.value;
-  applyTheme();
-  persistSettings();
-});
-$('opacityRange').addEventListener('input', (e) => {
-  state.settings.opacity = Number(e.target.value) / 100;
-  applyTheme();
-  persistSettings();
-});
+$('settingsDone').addEventListener('click', () => { persistSettings(); closeSettings(); });
+$('colorPicker').addEventListener('input', (e) => { state.settings.color = e.target.value; applyTheme(); persistSettings(); });
+$('opacityRange').addEventListener('input', (e) => { state.settings.opacity = Number(e.target.value) / 100; applyTheme(); persistSettings(); });
 $('colorSwatches').addEventListener('click', (e) => {
   const sw = e.target.closest('.swatch');
   if (!sw) return;
@@ -494,19 +449,15 @@ $('colorSwatches').addEventListener('click', (e) => {
 });
 $('resetSettings').addEventListener('click', () => {
   state.settings = { color: '#4f7cff', opacity: 0.96 };
-  applyTheme();
-  persistSettings();
-  toast('已恢复默认设置');
+  applyTheme(); persistSettings(); toast('已恢复默认设置');
 });
 
-/* ---------- 空白区域拖动窗体 ---------- */
+/* ---------- 拖动与窗口按钮 ---------- */
 document.querySelector('.assistant').addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
-  if (e.target.closest('button, input, textarea, .tpl-item, .group-item, .swatch, .fill-modal, .toast')) return;
+  if (e.target.closest('button, input, textarea, .tpl-item, .swatch, .fill-modal, .toast')) return;
   invoke('start_drag');
 });
-
-/* ---------- 窗口按钮 ---------- */
 $('pinBtn').addEventListener('click', async () => {
   try {
     state.pinned = await invoke('set_pin', { pinned: !state.pinned });
@@ -517,47 +468,42 @@ $('pinBtn').addEventListener('click', async () => {
 $('hideBtn').addEventListener('click', () => invoke('hide_window'));
 $('closeBtn').addEventListener('click', () => invoke('close_app'));
 
+/* ---------- 快捷键 ---------- */
 document.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
   if (e.key === 'Escape') {
     e.preventDefault();
     if (!$('fillModal').hidden) { closeFill(); return; }
-    if (state.view === 'settings') closeSettings();
-    else if (state.editing) setEditing(false);
-    else collapse();
-  } else if (mod && e.key.toLowerCase() === 's' && state.editing) {
-    e.preventDefault();
-    saveEdit();
-  } else if (mod && e.key === 'Enter' && state.view === 'expanded') {
-    e.preventDefault();
-    if (state.editing) {
-      askFill({
-        ...state.current,
-        title: $('editTitle').value.trim() || '未命名模板',
-        body: $('editBody').value,
-      }, true);
-    } else {
-      askFill(state.current, true);
-    }
-  } else if (mod && e.key.toLowerCase() === 'k' && state.view === 'expanded') {
-    e.preventDefault();
-    $('searchInput').focus();
+    if (state.editing) { setEditing(false); return; }
+    if (state.view === 'settings') { closeSettings(); return; }
+    if (state.view === 'popup') closePopup();
   } else if (mod && e.key === ',') {
     e.preventDefault();
     if (state.view === 'settings') closeSettings();
     else openSettings();
+  } else if (mod && e.key.toLowerCase() === 'k' && state.view === 'popup' && !state.editing) {
+    e.preventDefault();
+    $('searchInput').focus();
+  } else if (mod && e.key === 'Enter' && state.view === 'popup') {
+    e.preventDefault();
+    if (state.editing) {
+      askFill({ ...state.current, title: $('editTitle').value.trim() || '未命名模板', body: $('editBody').value }, true);
+    } else {
+      askFill(state.current, true);
+    }
+  } else if (mod && e.key.toLowerCase() === 's' && state.editing) {
+    e.preventDefault();
+    saveEdit();
   }
 });
 
 async function init() {
-  try {
-    state.settings = await invoke('get_settings');
-  } catch { /* 使用默认设置 */ }
+  try { state.settings = await invoke('get_settings'); } catch { /* 默认设置 */ }
   renderSwatches();
   applyTheme();
   await refresh();
   await refreshHistory();
-  setView('collapsed');
+  setView('bar');
 }
 
 init();

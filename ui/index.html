@@ -5,90 +5,76 @@
   <title>PromptAssistant</title>
   <link rel="stylesheet" href="styles.css">
 </head>
-<body class="collapsed">
+<body>
   <div class="assistant">
-    <!-- 收起状态：可拖动的小长条 -->
-    <div id="collapsedBar" class="collapsed-bar">
-      <div class="bar-drag" data-tauri-drag-region>
-        <span class="bar-icon">✦</span>
-        <span class="bar-label">PromptAssistant</span>
-        <span class="bar-hint">悬停展开</span>
+    <!-- 横版菜单条：默认只显示这一条 -->
+    <div class="menu-bar" id="menuBar">
+      <div class="brand" data-tauri-drag-region>
+        <span class="spark">✦</span>
+        <span>PromptAssistant</span>
       </div>
-      <button id="barSettingsBtn" class="bar-btn" title="设置">⚙</button>
-      <span class="bar-chevron">⌃</span>
+      <div class="menu-items" id="menuItems"></div>
+      <div class="tools">
+        <button id="settingsBtn" class="tool-btn" title="设置">⚙</button>
+        <button id="pinBtn" class="tool-btn" title="置顶开关">📌</button>
+        <button id="hideBtn" class="tool-btn" title="隐藏到托盘">◇</button>
+        <button id="closeBtn" class="tool-btn close" title="退出">✕</button>
+      </div>
     </div>
 
-    <!-- 展开状态：顶部标题栏 -->
-    <header id="titlebar" class="titlebar" hidden>
-      <div class="drag-area" data-tauri-drag-region>
-        <span class="spark">✦</span>
-        <span class="brand">PromptAssistant</span>
-      </div>
-      <div class="win-actions">
-        <button id="collapseBtn" class="win-btn" title="收起">⌄</button>
-        <button id="settingsBtn" class="win-btn" title="设置">⚙</button>
-        <button id="pinBtn" class="win-btn" title="置顶开关">📌</button>
-        <button id="hideBtn" class="win-btn" title="隐藏到托盘">◇</button>
-        <button id="closeBtn" class="win-btn close" title="退出">✕</button>
-      </div>
-    </header>
-
-    <!-- 展开状态：左侧菜单 + 右侧列表 -->
-    <div id="expandedView" class="expanded-view" hidden>
-      <nav id="groupRail" class="group-rail"></nav>
-      <section class="list-panel">
+    <!-- 悬浮菜单后弹出的面板 -->
+    <div id="popup" class="popup" hidden>
+      <div id="listPanel" class="list-panel">
         <div class="search-box">
           <span class="search-icon">⌕</span>
           <input id="searchInput" type="text" autocomplete="off" spellcheck="false"
                  placeholder="搜索模板…">
         </div>
         <div id="templateList" class="template-list"></div>
-
-        <div id="editView" class="edit-view" hidden>
-          <div class="edit-top">
-            <button id="editBack" class="back-btn" title="返回列表">←</button>
-            <input id="editTitle" class="edit-title" spellcheck="false" placeholder="标题">
-          </div>
-          <div class="edit-meta-row">
-            <input id="editCategory" spellcheck="false" placeholder="分类">
-            <input id="editTags" spellcheck="false" placeholder="标签（逗号分隔）">
-            <input id="editHotkey" spellcheck="false" placeholder="快捷键（如 Ctrl+Shift+1）">
-          </div>
-          <textarea id="editBody" spellcheck="false" placeholder="提示词正文…"></textarea>
-          <div class="edit-actions">
-            <button id="editDelete" class="btn danger">删除</button>
-            <div class="spacer"></div>
-            <button id="editCopy" class="btn">复制</button>
-            <button id="editSave" class="btn primary">保存</button>
-          </div>
-        </div>
-
         <button id="moreBtn" class="more-btn">＋ 新建模板</button>
-      </section>
-    </div>
-
-    <!-- 设置 -->
-    <div id="settingsView" class="settings-view" hidden>
-      <div class="settings-head">
-        <button id="settingsBack" class="back-btn" title="返回">←</button>
-        <span>设置</span>
       </div>
-      <div class="settings-body">
-        <div class="setting-row">
-          <div class="setting-label">主题色</div>
-          <div id="colorSwatches" class="swatches"></div>
-          <div class="custom-color">
-            <span>自定义</span>
-            <input id="colorPicker" type="color">
+
+      <div id="editView" class="edit-view" hidden>
+        <div class="edit-top">
+          <button id="editBack" class="back-btn" title="返回列表">←</button>
+          <input id="editTitle" class="edit-title" spellcheck="false" placeholder="标题">
+        </div>
+        <div class="edit-meta-row">
+          <input id="editCategory" spellcheck="false" placeholder="分类">
+          <input id="editTags" spellcheck="false" placeholder="标签（逗号分隔）">
+          <input id="editHotkey" spellcheck="false" placeholder="快捷键（如 Ctrl+Shift+1）">
+        </div>
+        <textarea id="editBody" spellcheck="false" placeholder="提示词正文…"></textarea>
+        <div class="edit-actions">
+          <button id="editDelete" class="btn danger">删除</button>
+          <div class="spacer"></div>
+          <button id="editCopy" class="btn">复制</button>
+          <button id="editSave" class="btn primary">保存</button>
+        </div>
+      </div>
+
+      <div id="settingsView" class="settings-view" hidden>
+        <div class="settings-head">
+          <button id="settingsBack" class="back-btn" title="返回">←</button>
+          <span>设置</span>
+        </div>
+        <div class="settings-body">
+          <div class="setting-row">
+            <div class="setting-label">主题色</div>
+            <div id="colorSwatches" class="swatches"></div>
+            <div class="custom-color">
+              <span>自定义</span>
+              <input id="colorPicker" type="color">
+            </div>
           </div>
-        </div>
-        <div class="setting-row">
-          <div class="setting-label">窗口透明度 <span id="opacityValue">96%</span></div>
-          <input id="opacityRange" type="range" min="35" max="100" value="96">
-        </div>
-        <div class="settings-actions">
-          <button id="resetSettings" class="btn">恢复默认</button>
-          <button id="settingsDone" class="btn primary">完成</button>
+          <div class="setting-row">
+            <div class="setting-label">窗口透明度 <span id="opacityValue">96%</span></div>
+            <input id="opacityRange" type="range" min="35" max="100" value="96">
+          </div>
+          <div class="settings-actions">
+            <button id="resetSettings" class="btn">恢复默认</button>
+            <button id="settingsDone" class="btn primary">完成</button>
+          </div>
         </div>
       </div>
     </div>
